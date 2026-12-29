@@ -5,7 +5,6 @@ plugins {
 	id 'jacoco'
 //	id 'checkstyle'
 	id 'pmd'
-	id "org.sonarqube" version "6.0.1.5171"
 
 
 }
@@ -20,15 +19,6 @@ java {
 	sourceCompatibility = JavaVersion.VERSION_17
 
 }
-
-sonar {
-	properties {
-		property "sonar.projectKey", "discord-clone"
-		property "sonar.organization", "anilkr09"
-		property "sonar.host.url", "https://sonarcloud.io"
-	}
-}
-
 
 // Needed to talk to current Docker engines; also used by the consumer module.
 ext['testcontainers.version'] = '1.21.4'
