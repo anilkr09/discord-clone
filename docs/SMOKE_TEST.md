@@ -1,7 +1,8 @@
 # DiscordClone — M0–M8 Manual Smoke Test Guide
 
 > **Covers:** Local dev (`local`), 2-replica Docker stack (`--profile app`), and Kafka outbox + consumer (`--profile kafka`).  
-> **Baseline:** `m8-scale-operate` (Flyway `V1`–`V8`, Spring Boot `3.5.16`, React Query, `ClusterBus`, nginx LB).
+> **Baseline:** `m8-scale-operate` (Flyway `V1`–`V8`, Spring Boot `3.5.16`, React Query, `ClusterBus`, nginx LB).  
+> **Tag legend:** `[API]` = no UI support; run via `curl`, API tool, or STOMP client.
 
 ---
 
@@ -59,25 +60,25 @@ docker compose up -d db redis
 cd frontend && npm install && npm run dev  # Terminal 3 (http://localhost:5173)
 ```
 
-- [ ] **A1 — Liveness & readiness probes:**
+- [ ] **A1 `[API]` — Liveness & readiness probes:**
   ```bash
   curl -i "$API/livez"   # expect 200, {"status":"UP"}
   curl -i "$API/readyz"  # expect 200, {"status":"UP"}
   ```
-- [ ] **A2 — Prometheus metrics on management port (`9091`):**
+- [ ] **A2 `[API]` — Prometheus metrics on management port (`9091`):**
   ```bash
   curl -s http://localhost:9091/actuator/prometheus | grep -E "^(stomp_sessions|messages_sent_total|presence_transitions_total)"
   ```
   Expect metric families present (values may be `0` before sending messages).
-- [ ] **A3 — Flyway migrations `V1`–`V8` applied:**
+- [x] **A3 — Flyway migrations `V1`–`V8` applied:**
   ```bash
   docker compose exec db psql -U dev_user -d dev_database -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
   ```
   Expect rows `1`–`8` with `success = t`. Hibernate started cleanly with `ddl-auto=validate`.
-- [ ] **A4 — Structured logs & no SQL noise:**
+- [x] **A4 — Structured logs & no SQL noise:**
   - Without `LOG_FORMAT=plain`: backend logs emit ECS JSON lines.
   - With `LOG_FORMAT=` (empty): readable plain-text logs at `INFO` level, no Hibernate `show-sql` spam, and MDC `userId` appears on authenticated HTTP/STOMP logs.
-- [ ] **A5 — Compose loopback binding:**
+- [x] **A5 — Compose loopback binding:**
   ```bash
   docker compose ps
   ```
@@ -87,12 +88,12 @@ cd frontend && npm install && npm run dev  # Terminal 3 (http://localhost:5173)
 
 ## Suite B — Auth, Sessions, Refresh Rotation & Rate Limits
 
-- [ ] **B1 — Register Alice, Bob, Charlie:** via `http://localhost:5173/register` using `AliceTest`, `BobTest`, `CharlieTest`. All land in `/channels/@me`.
-- [ ] **B2 — Case-insensitive duplicate conflict (`409`):** try registering `alicetest` again.
+- [x] **B1 — Register Alice, Bob, Charlie:** via `http://localhost:5173/register` using `AliceTest`, `BobTest`, `CharlieTest`. All land in `/channels/@me`.
+- [x] **B2 — Case-insensitive duplicate conflict (`409`):** try registering `alicetest` again.
   - Expect HTTP `409` `ProblemDetail` response with a clear conflict message (not `500`).
-- [ ] **B3 — Case-insensitive login (`B45`):** sign out Alice and log in as `alicetest` with the right password → succeeds.
-- [ ] **B4 — No credentials in logs or console (`B06`, `S3`):** check backend logs and browser console — no plaintext passwords or JWTs printed.
-- [ ] **B5 — Refresh cookie flags & body omission (`B16`, `B17`):**
+- [x] **B3 — Case-insensitive login (`B45`):** sign out Alice and log in as `alicetest` with the right password → succeeds.
+- [x] **B4 — No credentials in logs or console (`B06`, `S3`):** check backend logs and browser console — no plaintext passwords or JWTs printed.
+- [ ] **B5 `[API]` — Refresh cookie flags & body omission (`B16`, `B17`):**
   ```bash
   curl -si -X POST "$API/api/auth/login" \
     -H "Content-Type: application/json" \
@@ -102,70 +103,70 @@ cd frontend && npm install && npm run dev  # Terminal 3 (http://localhost:5173)
   - Expect `Set-Cookie: refresh_token=...; HttpOnly; SameSite=Strict; Path=/api/auth/refresh`.
   - Expect JSON body contains **no** `refreshToken` field (only access `token`/`user` metadata).
   - Expect `localStorage` in browser has **no** `accessToken` or `refreshToken` keys.
-- [ ] **B6 — Reload restores session:** refresh `http://localhost:5173/channels/@me` — stays logged in (DevTools shows `POST /api/auth/refresh` with `X-CSRF-Protection: 1`).
-- [ ] **B7 — CSRF header required on refresh:**
+- [x] **B6 — Reload restores session:** refresh `http://localhost:5173/channels/@me` — stays logged in (DevTools shows `POST /api/auth/refresh` with `X-CSRF-Protection: 1`).
+- [ ] **B7 `[API]` — CSRF header required on refresh:**
   ```bash
   curl -i -X POST "$API/api/auth/refresh" -b /tmp/alice.cookies
   ```
   Expect HTTP `403` (missing `X-CSRF-Protection`).
-- [ ] **B8 — Refresh rotation & reuse revocation:**
+- [ ] **B8 `[API]` — Refresh rotation & reuse revocation:**
   1. Copy the cookie file: `cp /tmp/alice.cookies /tmp/alice_old.cookies`.
   2. Rotate once: `curl -i -X POST "$API/api/auth/refresh" -H "X-CSRF-Protection: 1" -b /tmp/alice.cookies -c /tmp/alice.cookies` → expect `200` and a new cookie.
   3. Replay the **old** cookie: `curl -i -X POST "$API/api/auth/refresh" -H "X-CSRF-Protection: 1" -b /tmp/alice_old.cookies` → expect `401`.
   4. Retry the **new** cookie → expect `401` (entire login revoked on reuse).
-- [ ] **B9 — Sign-out clears cache & syncs tabs (`B34`):** open Alice in two tabs; sign out from one → redirects to `/login`, React Query cache cleared, second tab signs out too. `DELETE /api/auth/refresh` returns `204` with `Max-Age=0`.
-- [ ] **B10 — `LOGIN` rate limit (`10` per `1m`):** send 11 rapid wrong-password logins for `AliceTest` (varying case/whitespace) → first 10 return `401`, 11th returns `429`. Logging in as `BobTest` still works.
+- [x] **B9 — Sign-out clears cache & syncs tabs (`B34`):** open Alice in two tabs; sign out from one → redirects to `/login`, React Query cache cleared, second tab signs out too. `DELETE /api/auth/refresh` returns `204` with `Max-Age=0`.
+- [ ] **B10 `[API]` — `LOGIN` rate limit (`10` per `1m`):** send 11 rapid wrong-password logins for `AliceTest` (varying case/whitespace) → first 10 return `401`, 11th returns `429`. Logging in as `BobTest` still works.
 
 ---
 
 ## Suite C — Servers, Channels, Roles & Invites
 
-- [ ] **C1 — Create server & channel (Alice):** create a server and a `TEXT` channel in the UI. Navigate to `@me` and back to the server → channel appears **once** (no duplicate `B30`).
-- [ ] **C2 — Invite create, reuse & `fresh=true`:**
+- [x] **C1 — Create server & channel (Alice):** create a server and a `TEXT` channel in the UI. Navigate to `@me` and back to the server → channel appears **once** (no duplicate `B30`).
+- [x] **C2 — Invite create, reuse & `fresh=true`:**
   - Click invite dialog in UI (or call `POST /api/invites/create?serverId=<ID>`).
   - Returned `inviteUrl` starts with `http://localhost:5173/invite/` (frontend origin, **not** backend API).
   - Calling `POST /api/invites/create?serverId=<ID>` again returns the **same** reusable code; adding `&fresh=true` returns a **new** code.
-- [ ] **C3 — Join server via invite code:** as Bob, call `POST /api/invites/join/<CODE>` with Bob's Bearer token → returns `200` `ServerDTO`. Bob sees the server after refresh/navigation.
-- [ ] **C4 — Single-use / exhausted invite protection (`B37`):** create an invite with `maxUses=1` and join as Bob → Charlie trying the same code fails with `400`/`409`.
-- [ ] **C5 — Role update route (`B22`):**
+- [ ] **C3 `[API]` — Join server via invite code:** as Bob, call `POST /api/invites/join/<CODE>` with Bob's Bearer token → returns `200` `ServerDTO`. Bob sees the server after refresh/navigation.
+- [ ] **C4 `[API]` — Single-use / exhausted invite protection (`B37`):** create an invite with `maxUses=1` and join as Bob → Charlie trying the same code fails with `400`/`409`.
+- [ ] **C5 `[API]` — Role update route (`B22`):**
   - As Alice (owner), call `PUT /api/servers/<SERVER_ID>/members/<BOB_ID>/role` with `{"role":"ADMIN"}` → expect `200`.
   - Try `{"role":"OWNER"}` → expect `400`.
-- [ ] **C6 — Server-scoped channel isolation (`B39`):**
+- [ ] **C6 `[API]` — Server-scoped channel isolation (`B39`):**
   - Call `GET /api/channels/<OTHER_SERVER_ID>/<ALICE_CHANNEL_ID>` → expect `404`.
   - Try updating a channel with an extra `type` field → `type` stays unchanged.
-- [ ] **C7 — Cascading server delete preserves DMs (`B23`):**
+- [ ] **C7 `[API]` — Cascading server delete preserves DMs (`B23`):**
   - *(Run after Suite E creates a DM between Alice and Bob.)* Create a throwaway server + channel + message, call `DELETE /api/servers/<THROW_SERVER_ID>` as owner → `200`/`204`, server/channel/messages gone, Alice–Bob DMs remain intact.
 
 ---
 
 ## Suite D — Friends & Scoped Presence
 
-- [ ] **D1 — Friend lifecycle:** Alice sends friend request to Bob → Bob accepts without reloading both sides (live `/user/queue/friends` event). Verify reject & remove flows on Charlie too.
-- [ ] **D2 — Live online status:** Bob loads `/channels/@me` → Alice sees Bob **Online** without reloading.
-- [ ] **D3 — Activity keeps `ONLINE` (`B26`):** Bob moves mouse / clicks for >30s → stays **Online** (no flickering to Idle).
-- [ ] **D4 — Multi-tab & reload grace period (`8s`, `B51`):**
+- [x] **D1 — Friend lifecycle:** Alice sends friend request to Bob → Bob accepts without reloading both sides (live `/user/queue/friends` event). Verify reject & remove flows on Charlie too.
+- [x] **D2 — Live online status:** Bob loads `/channels/@me` → Alice sees Bob **Online** without reloading.
+- [x] **D3 — Activity keeps `ONLINE` (`B26`):** Bob moves mouse / clicks for >30s → stays **Online** (no flickering to Idle).
+- [x] **D4 — Multi-tab & reload grace period (`8s`, `B51`):**
   - Open Bob in 2 tabs, close 1 tab → Alice does **not** see Bob go Offline.
   - Refresh Bob's remaining tab within 8s → Alice does **not** see Bob go Offline.
-- [ ] **D5 — Clean disconnect → `OFFLINE` once (`B14`, `B41`):** close Bob's last tab → within ~10s Alice sees Bob **Offline** (check DevTools WS frames: exactly **one** `PRESENCE_CHANGED` `OFFLINE` frame).
-- [ ] **D6 — Custom status vs offline precedence (`B25`):** Bob sets custom status `DND` → Alice sees `DND`. Bob closes all tabs → after grace period Alice sees **Offline** (not `DND`). When Bob returns, `DND` is restored from Postgres.
-- [ ] **D7 — Stranger privacy (`B15`):** Charlie (not Bob's friend and not in a shared server) calls `GET /api/users/<BOB_ID>/status` → expect `403`.
+- [x] **D5 — Clean disconnect → `OFFLINE` once (`B14`, `B41`):** close Bob's last tab → within ~10s Alice sees Bob **Offline** (check DevTools WS frames: exactly **one** `PRESENCE_CHANGED` `OFFLINE` frame).
+- [x] **D6 — Custom status vs offline precedence (`B25`):** Bob sets custom status `DND` → Alice sees `DND`. Bob closes all tabs → after grace period Alice sees **Offline** (not `DND`). When Bob returns, `DND` is restored from Postgres.
+- [ ] **D7 `[API]` — Stranger privacy (`B15`):** Charlie (not Bob's friend and not in a shared server) calls `GET /api/users/<BOB_ID>/status` → expect `403`.
 
 ---
 
 ## Suite E — Messaging, DMs & Real-Time Resilience
 
-- [ ] **E1 — Channel send/receive:** Alice and Bob both open the server channel. Send messages from both sides → instant delivery, no duplicate messages on either screen, no Redux errors.
-- [ ] **E2 — Server-derived DMs with mixed-case usernames (`B11`, `B12`, `B13`, `B24`):**
+- [x] **E1 — Channel send/receive:** Alice and Bob both open the server channel. Send messages from both sides → instant delivery, no duplicate messages on either screen, no Redux errors.
+- [x] **E2 — Server-derived DMs with mixed-case usernames (`B11`, `B12`, `B13`, `B24`):**
   - Alice opens DM with `BobTest` (`/channels/@me/<BOB_ID>`, calls `POST /api/dms/<BOB_ID>`).
   - Verify messages deliver both ways even though usernames contain uppercase letters.
   - Reload the DM page → history loads, header shows `BobTest` (not stuck loading).
-- [ ] **E3 — Block stops DMs:** Alice blocks Bob (`POST /api/friends/block/<BOB_ID>`), tries sending a DM → rejected with error toast / `/user/queue/errors`. Unblock (`DELETE /api/friends/block/<BOB_ID>`) and confirm messaging works again.
-- [ ] **E4 — Cursor pagination scroll-back:** with >50 messages in a channel, scroll to top and click **"Load older messages"** → older messages prepend without gaps, duplicates, or jumping scroll position.
-- [ ] **E5 — Edit & delete via API broadcast live (`B05`, `B21`, `B28`, `B49`):**
+- [ ] **E3 `[API]` — Block stops DMs:** Alice blocks Bob (`POST /api/friends/block/<BOB_ID>`), tries sending a DM → rejected with error toast / `/user/queue/errors`. Unblock (`DELETE /api/friends/block/<BOB_ID>`) and confirm messaging works again.
+- [x] **E4 — Cursor pagination scroll-back:** with >50 messages in a channel, scroll to top and click **"Load older messages"** → older messages prepend without gaps, duplicates, or jumping scroll position.
+- [ ] **E5 `[API]` — Edit & delete via API broadcast live (`B05`, `B21`, `B28`, `B49`):**
   - `PUT /api/messages/<MSG_ID>` (`{"content":"edited"}`) as author → updates live in both browsers.
   - `DELETE /api/messages/<MSG_ID>` as author → disappears live in both browsers.
-- [ ] **E6 — Offline / failed send feedback (`B32`):** stop the backend (`Ctrl+C`), type a message, press Enter → typed text stays in input and failure/error state appears (not silently swallowed). Restart backend → reconnects cleanly with a fresh token (`B33`).
-- [ ] **E7 — `ProblemDetail` error model (`B29`, `B45`, `B60`):**
+- [x] **E6 — Offline / failed send feedback (`B32`):** stop the backend (`Ctrl+C`), type a message, press Enter → typed text stays in input and failure/error state appears (not silently swallowed). Restart backend → reconnects cleanly with a fresh token (`B33`).
+- [ ] **E7 `[API]` — `ProblemDetail` error model (`B29`, `B45`, `B60`):**
   ```bash
   curl -i "$API/api/does-not-exist"  # expect 404 ProblemDetail (NOT 500)
   curl -i -X POST "$API/api/auth/login" -H "Content-Type: application/json" -d '{}'  # expect 400 with fieldErrors
@@ -175,16 +176,16 @@ cd frontend && npm install && npm run dev  # Terminal 3 (http://localhost:5173)
 
 ## Suite F — Security Spot Checks
 
-- [ ] **F1 — No password hashes or email leaks (`B01`):** call `GET /api/users` and `GET /api/servers` with Alice's token → no `password` field anywhere in JSON; `MessageResp` author has no `email`.
-- [ ] **F2 — Removed endpoints stay gone (`B02`, `B46`):**
+- [ ] **F1 `[API]` — No password hashes or email leaks (`B01`):** call `GET /api/users` and `GET /api/servers` with Alice's token → no `password` field anywhere in JSON; `MessageResp` author has no `email`.
+- [ ] **F2 `[API]` — Removed endpoints stay gone (`B02`, `B46`):**
   ```bash
   curl -i -X POST "$API/api/users" -H "Content-Type: application/json" -d '{}'
   curl -i -X PUT "$API/api/users/1/status"
   ```
   Expect `404` or `405` (never `200`).
-- [ ] **F3 — Stranger HTTP denials (`B03`, `B04`):** Charlie calls `GET /api/servers/<ALICE_SERVER_ID>`, `GET /api/channels/<ALICE_SERVER_ID>`, `GET /api/messages/channels/<ALICE_CHANNEL_ID>`, and `PUT /api/messages/<ALICE_MSG_ID>` → all return `403`.
-- [ ] **F4 — Stranger STOMP denials (`S1`, `S2`, `B15`, `B31`):** connecting as Charlie and subscribing to `/topic/channels/<ALICE_CHANNEL_ID>/messages`, `/topic/servers/<ALICE_SERVER_ID>/channels`, `/topic/status`, or `/topic/channels/*/messages` → refused/disconnected. Sending directly to `/topic/...` → refused.
-- [ ] **F5 — HSTS behind TLS proxy (`S7`):**
+- [ ] **F3 `[API]` — Stranger HTTP denials (`B03`, `B04`):** Charlie calls `GET /api/servers/<ALICE_SERVER_ID>`, `GET /api/channels/<ALICE_SERVER_ID>`, `GET /api/messages/channels/<ALICE_CHANNEL_ID>`, and `PUT /api/messages/<ALICE_MSG_ID>` → all return `403`.
+- [ ] **F4 `[API]` — Stranger STOMP denials (`S1`, `S2`, `B15`, `B31`):** connecting as Charlie and subscribing to `/topic/channels/<ALICE_CHANNEL_ID>/messages`, `/topic/servers/<ALICE_SERVER_ID>/channels`, `/topic/status`, or `/topic/channels/*/messages` → refused/disconnected. Sending directly to `/topic/...` → refused.
+- [ ] **F5 `[API]` — HSTS behind TLS proxy (`S7`):**
   ```bash
   curl -si -H "X-Forwarded-Proto: https" "$API/livez" | grep -i strict-transport-security
   ```
@@ -220,7 +221,7 @@ SPRING_PROFILES_ACTIVE=kafka ./gradlew :bootRun
 
 *(Ensure the backend has started at least once so Flyway creates `messages` and `outbox` before sending.)*
 
-- [ ] **H1 — Consumer readiness & metrics (`:8081`):**
+- [ ] **H1 `[API]` — Consumer readiness & metrics (`:8081`):**
   ```bash
   curl -s http://localhost:8081/actuator/health/readiness   # expect UP with db & listeners UP
   curl -s http://localhost:8081/actuator/prometheus | grep kafka_consumer_fetch_manager_records_lag_max
