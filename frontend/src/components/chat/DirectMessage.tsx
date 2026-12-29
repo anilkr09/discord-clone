@@ -35,7 +35,16 @@ export default function DirectMessage() {
   const title = friend.username.charAt(0).toUpperCase() + friend.username.slice(1);
 
   return (
-    <Box component="main" sx={{ flex: 3 }}>
+    <Box
+      component="main"
+      sx={{
+        flex: 3,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
       <ChatArea id={channel.data} name={title} isDM={true} />
     </Box>
   );
