@@ -67,7 +67,7 @@ services:
   # 📡 Kafka
   # ---------------------------
   kafka:
-    image: confluentinc/cp-kafka:7.5.0
+    image: confluentinc/cp-kafka:7.5.3
     container_name: kafka
     ports:
       - "127.0.0.1:9092:9092"
@@ -99,7 +99,7 @@ services:
       start_period: 20s
 
   kafka-init:
-    image: confluentinc/cp-kafka:7.5.0
+    image: confluentinc/cp-kafka:7.5.3
     depends_on:
       kafka:
         condition: service_healthy
