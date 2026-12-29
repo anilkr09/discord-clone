@@ -210,8 +210,7 @@ file.
 ## Secrets
 
 `application.properties` reads `JWT_SECRET`, `DB_PASSWORD` and `REDIS_PASSWORD` from the environment,
-or from `.env` through `spring.config.import`. `./gradlew sonar` reads `SONAR_TOKEN`. Never write
-secret values into tracked files.
+or from `.env` through `spring.config.import`. Never write secret values into tracked files.
 
 The old JWT secret, a SonarCloud token, and a WireGuard private key (formerly
 `frontend/src/test_command`) remain in the git history of this **public** repository. Deleting them
