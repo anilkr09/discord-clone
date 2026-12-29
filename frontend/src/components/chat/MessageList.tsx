@@ -73,6 +73,7 @@ const MessageList = forwardRef<HTMLDivElement, MessageListProps>(
                 key={message.id}
                 sx={{
                   display: "flex",
+                  flexShrink: 0,
                   alignItems: "flex-start",
                   gap: { xs: 1, sm: 1.5 },
                   px: { xs: 0.5, sm: 1 },
