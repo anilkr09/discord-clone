@@ -1,23 +1,24 @@
 package com.discordclone.service;
 
 import com.discordclone.exception.ResourceNotFoundException;
-import com.discordclone.exception.UnauthorizedException;
 import com.discordclone.model.*;
 import com.discordclone.payload.ChannelPayload;
+import com.discordclone.payload.UpdateChannelRequest;
+import com.discordclone.repository.ChannelMemberRepository;
 import com.discordclone.repository.ChannelRepository;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.discordclone.websocket.destination.WsDestinations;
 import com.discordclone.websocket.event.WsEvent;
 import com.discordclone.websocket.event.WsEventType;
 import com.discordclone.websocket.publisher.WebSocketPublisher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -27,17 +28,13 @@ public class ChannelService {
     private final ServerService serverService;
     private final UserService userService;
     private final WebSocketPublisher webSocketPublisher;
+    private final ChannelMemberRepository channelMemberRepository;
+    private final TransactionTemplate transactions;
     // Authorization for admin actions (create, update, delete)
     private void checkUserIsAdmin(Long serverId, Long userId) {
         if (!serverService.isUserAdmin(serverId, userId)) {
-            throw new UnauthorizedException("Unauthorized: User is not an admin of this server");
+            throw new AccessDeniedException("You are not an admin of this server");
         }
-    }
-
-    // Authorization for member actions (view)
-    public boolean checkUserIsMember(Long channelId, Long userId) {
-        Channel channel = getChannelByIdInternal(channelId);
-        return serverService.isUserMember(channel.getServer().getId(), userId);
     }
 
     private Channel getChannelByIdInternal(Long channelId) {
@@ -53,54 +50,41 @@ public class ChannelService {
         Channel channel = Channel.builder().name(payload.getName()).server(server).description(payload.getDescription()).build();
         channel = channelRepository.save(channel);
         ChannelDTO channelDTO = ChannelDTO.fromEntity(channel);
-        webSocketPublisher.sendToTopic( WsDestinations.CHANNELS,new WsEvent(
-                WsEventType.CHANNEL_CREATED,channelDTO )
-        );
+        announce(serverId, WsEventType.CHANNEL_CREATED, channelDTO);
         return channelDTO;
     }
-    @Transactional
+    /** The conversation between two users, created on first use. */
     public Channel getOrCreateDmChannel(Long userId1, Long userId2) {
+        userService.getUserById(userId1);
+        userService.getUserById(userId2);
+        String dmKey = DmKey.of(userId1, userId2);
 
-        User user1 = userService.getUserById(userId1);
-        User user2 = userService.getUserById(userId2);
-        long min = Math.min(userId1, userId2);
-        long max = Math.max(userId1, userId2);
-
-        String dmKey = "dm-" + min + "-" + max;
-
-        Optional<Channel> existing =
-                channelRepository.findBydmKeyAndType(dmKey, ChannelType.DM);
-
+        Optional<Channel> existing = channelRepository.findBydmKeyAndType(dmKey, ChannelType.DM);
         if (existing.isPresent()) {
             return existing.get();
         }
-
         try {
-
-            Server server = serverService.getServerById(1L);
-
-            Channel dmChannel = new Channel();
-            dmChannel.setType(ChannelType.DM);
-            dmChannel.setDmKey(dmKey);
-            dmChannel.setServer(server);
-
-            return channelRepository.save(dmChannel);
-
+            return transactions.execute(status -> {
+                Channel channel = channelRepository.save(
+                        Channel.builder().type(ChannelType.DM).dmKey(dmKey).build());
+                Stream.of(userId1, userId2).distinct()
+                        .forEach(userId -> channelMemberRepository.save(new ChannelMember(channel.getId(), userId)));
+                return channel;
+            });
         } catch (DataIntegrityViolationException ex) {
-
-            // Another thread created it between find and save
-            return channelRepository
-                    .findBydmKeyAndType(dmKey, ChannelType.DM)
-                    .orElseThrow(() -> ex);
+            // Another request created it between the lookup and the insert. The failed transaction
+            // is over, so this lookup runs in a fresh one.
+            return channelRepository.findBydmKeyAndType(dmKey, ChannelType.DM).orElseThrow(() -> ex);
         }
     }
 
 
+    /** The channel, provided it is a server channel of {@code serverId}. */
     @Transactional(readOnly = true)
-    public Channel getChannelById(Long id, Long userId) {
-        Channel channel = getChannelByIdInternal(id);
-        if (!serverService.isUserMember(channel.getServer().getId(), userId)) {
-            throw new UnauthorizedException("Unauthorized: User is not a member of this server");
+    public Channel getChannel(Long serverId, Long channelId) {
+        Channel channel = getChannelByIdInternal(channelId);
+        if (channel.getServer() == null || !channel.getServer().getId().equals(serverId)) {
+            throw new ResourceNotFoundException("Channel", "channelId", channelId);
         }
         return channel;
     }
@@ -110,26 +94,31 @@ public class ChannelService {
         Server server = serverService.getServerById(serverId);
 
         if (!serverService.isUserMember(serverId, userId)) {
-            throw new UnauthorizedException("Unauthorized: User is not a member of this server");
+            throw new AccessDeniedException("You are not a member of this server");
         }
 
         return channelRepository.findByServerOrderByName(server);
     }
 
     @Transactional
-    public Channel updateChannel(Long channelId, Channel channelDetails, Long userId) {
-        Channel channel = getChannelByIdInternal(channelId);
-        checkUserIsAdmin(channel.getServer().getId(), userId);
-        channel.setName(channelDetails.getName());
-        channel.setDescription(channelDetails.getDescription());
-        channel.setType(channelDetails.getType());
-        return channelRepository.save(channel);
+    public Channel updateChannel(Long serverId, Long channelId, UpdateChannelRequest request) {
+        Channel channel = getChannel(serverId, channelId);
+        channel.setName(request.name());
+        channel.setDescription(request.description());
+        Channel saved = channelRepository.save(channel);
+        announce(serverId, WsEventType.CHANNEL_UPDATED, ChannelDTO.fromEntity(saved));
+        return saved;
     }
 
     @Transactional
-    public void deleteChannel(Long channelId, Long userId) {
-        Channel channel = getChannelByIdInternal(channelId);
-        checkUserIsAdmin(channel.getServer().getId(), userId);
+    public void deleteChannel(Long serverId, Long channelId) {
+        Channel channel = getChannel(serverId, channelId);
+        ChannelDTO deleted = ChannelDTO.fromEntity(channel);
         channelRepository.delete(channel);
+        announce(serverId, WsEventType.CHANNEL_DELETED, deleted);
+    }
+
+    private void announce(Long serverId, WsEventType type, ChannelDTO channel) {
+        webSocketPublisher.sendToTopic(WsDestinations.serverChannels(serverId), new WsEvent(type, channel));
     }
 }

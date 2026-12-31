@@ -1,6 +1,18 @@
 package com.discordclone.service;
 
+import com.discordclone.dto.DeletedMessage;
+import com.discordclone.websocket.event.WsEvent;
+import com.discordclone.websocket.event.WsEventType;
+import com.discordclone.dto.MessagePage;
+import com.discordclone.dto.MessageResp;
+import com.discordclone.repository.ChannelMemberRepository;
+import com.discordclone.exception.ForbiddenException;
 import com.discordclone.exception.ResourceNotFoundException;
+import com.discordclone.model.ChannelType;
+import com.discordclone.model.Friendship;
+import com.discordclone.model.FriendshipStatus;
+import com.discordclone.repository.FriendshipRepository;
+import com.discordclone.security.PermissionService;
 import com.discordclone.model.Channel;
 import com.discordclone.model.Message;
 import com.discordclone.model.User;
@@ -17,18 +29,17 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.Pageable;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.data.domain.Limit;
+import org.springframework.context.ApplicationEventPublisher;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -45,13 +56,28 @@ class MessageServiceTest {
     private ChannelRepository channelRepository;
 
     @Mock
-    private SimpMessagingTemplate messagingTemplate;
+    private ApplicationEventPublisher events;
+
+    @Mock
+    private MessagePersistenceService persistenceService;
+
+    @Mock
+    private MessageEventPublisher eventPublisher;
+
+    @Mock
+    private FriendshipRepository friendshipRepository;
+
+    @Mock
+    private PermissionService permissions;
+
+    @Mock
+    private ChannelMemberRepository channelMemberRepository;
 
     @InjectMocks
     private MessageService messageService;
 
     @Captor
-    private ArgumentCaptor<String> destinationCaptor;
+    private ArgumentCaptor<Message> messageCaptor;
 
     @Captor
     private ArgumentCaptor<MessageResponse> messageResponseCaptor;
@@ -72,11 +98,11 @@ class MessageServiceTest {
         testChannel.setName("testChannel");
 
         testMessage = new Message();
-        testMessage.setId(1L);
+        testMessage.setId("message-1");
         testMessage.setSender(testUser);
         testMessage.setChannel(testChannel);
         testMessage.setContent("Test message");
-        testMessage.setTimestamp(LocalDateTime.now());
+        testMessage.setTimestamp(Instant.now());
 
         testMessageRequest = new MessageRequest();
         testMessageRequest.setChannelId(1L);
@@ -87,13 +113,23 @@ class MessageServiceTest {
     void sendMessage_Success() {
         when(userRepository.findById(testUser.getId())).thenReturn(Optional.of(testUser));
         when(channelRepository.findById(testChannel.getId())).thenReturn(Optional.of(testChannel));
-        when(messageRepository.save(any(Message.class))).thenReturn(testMessage);
+        when(permissions.hasAccess(testChannel, testUser.getId())).thenReturn(true);
+        testMessageRequest.setDm(true);
+        testMessageRequest.setReceiver("someone-else");
 
         Message result = messageService.sendMessage(testMessageRequest, testUser.getId());
 
-        assertNotNull(result);
-        assertEquals(testMessage.getContent(), result.getContent());
-        verify(messagingTemplate).convertAndSend(anyString(), any(MessageResponse.class));
+        verify(eventPublisher).publish(messageCaptor.capture(), messageResponseCaptor.capture(),
+                eq(testMessageRequest), eq(testUser));
+        assertSame(result, messageCaptor.getValue());
+        assertEquals("Test message", result.getContent());
+        assertNotNull(result.getId());
+        assertEquals(result.getId(), messageResponseCaptor.getValue().getId());
+        assertEquals(testChannel.getId(), messageResponseCaptor.getValue().getChannelId());
+        assertEquals(testUser.getId(), messageResponseCaptor.getValue().getAuthor().getId());
+        // The client cannot turn a server channel message into a direct delivery.
+        assertFalse(testMessageRequest.isDm());
+        assertNull(testMessageRequest.getReceiver());
     }
 
     @Test
@@ -102,7 +138,7 @@ class MessageServiceTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> messageService.sendMessage(testMessageRequest, 999L));
-        verify(messageRepository, never()).save(any(Message.class));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -112,46 +148,90 @@ class MessageServiceTest {
 
         assertThrows(ResourceNotFoundException.class,
                 () -> messageService.sendMessage(testMessageRequest, testUser.getId()));
-        verify(messageRepository, never()).save(any(Message.class));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
-    void getChannelMessages_Success() {
-        Page<Message> messagePage = new PageImpl<>(Arrays.asList(testMessage));
-        when(messageRepository.findByChannelOrderByTimestampDesc(any(Channel.class), any(Pageable.class)))
-                .thenReturn(messagePage);
+    void sendMessage_WithoutChannelAccess_IsRefused() {
+        when(userRepository.findById(testUser.getId())).thenReturn(Optional.of(testUser));
+        when(channelRepository.findById(testChannel.getId())).thenReturn(Optional.of(testChannel));
 
-        Page<Message> result = messageService.getChannelMessages(testChannel, Pageable.unpaged());
-
-        assertNotNull(result);
-        assertEquals(1, result.getContent().size());
-        assertEquals(testMessage.getContent(), result.getContent().get(0).getContent());
+        assertThrows(ForbiddenException.class,
+                () -> messageService.sendMessage(testMessageRequest, testUser.getId()));
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
-    void editMessage_Success() {
-        when(messageRepository.save(any(Message.class))).thenReturn(testMessage);
+    void sendMessage_InDm_DerivesTheRecipientFromTheChannel() {
+        User friend = User.builder().id(2L).username("MixedCase").build();
+        Channel dm = Channel.builder().id(5L).type(ChannelType.DM).dmKey("dm-1-2").build();
+        testMessageRequest.setChannelId(5L);
+        testMessageRequest.setReceiver("an-attacker-chosen-name");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(testUser));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(friend));
+        when(channelRepository.findById(5L)).thenReturn(Optional.of(dm));
+        when(permissions.hasAccess(dm, 1L)).thenReturn(true);
+        when(channelMemberRepository.findUserIds(5L)).thenReturn(java.util.List.of(1L, 2L));
 
-        Message result = messageService.editMessage(testMessage);
+        messageService.sendMessage(testMessageRequest, 1L);
 
-        assertNotNull(result);
-        assertEquals(testMessage.getContent(), result.getContent());
-        verify(messagingTemplate).convertAndSend(
-                eq("/topic/channels/" + testMessage.getChannel().getId() + "/messages"),
-                eq(testMessage)
-        );
+        assertTrue(testMessageRequest.isDm());
+        assertEquals("MixedCase", testMessageRequest.getReceiver());
+    }
+
+    @Test
+    void sendMessage_InDm_WhenBlocked_IsRefused() {
+        User friend = User.builder().id(2L).username("friend").build();
+        Channel dm = Channel.builder().id(5L).type(ChannelType.DM).dmKey("dm-1-2").build();
+        Friendship block = new Friendship();
+        block.setStatus(FriendshipStatus.BLOCKED);
+        testMessageRequest.setChannelId(5L);
+        when(userRepository.findById(1L)).thenReturn(Optional.of(testUser));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(friend));
+        when(channelRepository.findById(5L)).thenReturn(Optional.of(dm));
+        when(permissions.hasAccess(dm, 1L)).thenReturn(true);
+        when(channelMemberRepository.findUserIds(5L)).thenReturn(java.util.List.of(1L, 2L));
+        when(friendshipRepository.findBySenderAndReceiver(testUser, friend)).thenReturn(Optional.empty());
+        when(friendshipRepository.findBySenderAndReceiver(friend, testUser)).thenReturn(Optional.of(block));
+
+        assertThrows(ForbiddenException.class,
+                () -> messageService.sendMessage(testMessageRequest, 1L));
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void getChannelMessages_ReportsWhetherOlderMessagesRemain() {
+        when(messageRepository.findLatest(eq(1L), any(Limit.class))).thenReturn(Arrays.asList(testMessage, testMessage));
+
+        MessagePage page = messageService.getChannelMessages(1L, null, 1);
+
+        assertEquals(1, page.content().size());
+        assertTrue(page.hasMore());
+    }
+
+    @Test
+    void editMessage_ChangesOnlyTheContent() {
+        when(messageRepository.findById("message-1")).thenReturn(Optional.of(testMessage));
+        when(messageRepository.save(testMessage)).thenReturn(testMessage);
+
+        MessageResp result = messageService.editMessage("message-1", "edited");
+
+        assertEquals("edited", result.getContent());
+        assertTrue(result.isEdited());
+        assertSame(testUser, testMessage.getSender());
+        assertSame(testChannel, testMessage.getChannel());
+        verify(events).publishEvent(ChatBroadcast.toTopic("/topic/channels/1/messages",
+                new WsEvent(WsEventType.MESSAGE_UPDATED, result)));
     }
 
     @Test
     void deleteMessage_Success() {
-        doNothing().when(messageRepository).delete(any(Message.class));
+        when(messageRepository.findById("message-1")).thenReturn(Optional.of(testMessage));
 
-        messageService.deleteMessage(testMessage);
+        messageService.deleteMessage("message-1");
 
         verify(messageRepository).delete(testMessage);
-        verify(messagingTemplate).convertAndSend(
-                eq("/topic/channels/" + testMessage.getChannel().getId() + "/messages/delete"),
-                eq(testMessage.getId())
-        );
+        verify(events).publishEvent(ChatBroadcast.toTopic("/topic/channels/1/messages",
+                new WsEvent(WsEventType.MESSAGE_DELETED, new DeletedMessage("message-1", 1L))));
     }
 }

@@ -5,7 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 @AllArgsConstructor
 @NoArgsConstructor  // <--- Add this for Jackson
 @Getter
@@ -16,7 +16,7 @@ public class MessageResp {
     private Long channelId;
     private Long senderId;
     private Author author; // optional, helpful for display
-    private LocalDateTime timestamp;
+    private Instant timestamp;
     private boolean edited;
 
 
@@ -27,7 +27,7 @@ public class MessageResp {
                 message.getContent(),
                 message.getChannel().getId(),
                 message.getSender().getId(),
-                new Author(message.getSender().getId(),message.getSender().getUsername(),message.getSender().getEmail()),
+                new Author(message.getSender().getId(),message.getSender().getUsername()),
                 message.getTimestamp(),
                 message.isEdited()
         );
@@ -42,5 +42,4 @@ public class MessageResp {
 class Author{
     private Long id;
     private String username;
-    private String email;
 }
