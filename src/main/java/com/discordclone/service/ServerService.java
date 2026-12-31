@@ -1,19 +1,23 @@
 package com.discordclone.service;
-import com.discordclone.exception.DuplicateResourceException;
+import com.discordclone.exception.ConflictException;
+import com.discordclone.exception.NotFoundException;
+import com.discordclone.exception.ValidationException;
 import com.discordclone.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 
 import com.discordclone.model.*;
 import com.discordclone.payload.ServerPayload;
+import com.discordclone.payload.UpdateServerRequest;
 import com.discordclone.repository.MemberRepository;
 import com.discordclone.repository.ServerRepository;
 import com.discordclone.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 @Slf4j
 
@@ -35,7 +39,7 @@ public class ServerService {
 
         // 🔹 2. Duplicate check (because name is unique)
         if (serverRepository.existsByName(payload.getName())) {
-            throw new DuplicateResourceException("Server", "name", payload.getName());
+            throw new ConflictException("Server name already exists");
         }
 
         // 🔹 3. Create Server
@@ -43,7 +47,6 @@ public class ServerService {
                 .name(payload.getName())
                 .description(payload.getDescription())
                 .owner(owner)
-                // .type(payload.getType()) // keep if needed
                 .build();
 
         Server savedServer;
@@ -51,7 +54,7 @@ public class ServerService {
             savedServer = serverRepository.save(server);
         } catch (DataIntegrityViolationException ex) {
             // handles race condition
-            throw new DuplicateResourceException("Server", "name", payload.getName());
+            throw new ConflictException("Server name already exists");
         }
 
         log.info("Created Server: {}", savedServer);
@@ -65,7 +68,7 @@ public class ServerService {
                 .server(savedServer)
                 .nickname(owner.getUsername())
                 .role(Role.OWNER)
-                .joinedAt(LocalDateTime.now())
+                .joinedAt(Instant.now())
                 .build();
 
         memberRepository.save(ownerMember);
@@ -76,7 +79,6 @@ public class ServerService {
 
     @Transactional(readOnly = true)
     public Server getServerById(Long id) {
-        System.out.println("called findfullserver");
         Server server = serverRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Server","ServerId",id));
         return server;
@@ -97,7 +99,7 @@ public class ServerService {
 
         MemberId memberId = new MemberId(userId, serverId);
         if (memberRepository.existsById(memberId)) {
-            throw new RuntimeException("User is already a member of this server");
+            throw new ConflictException("User is already a member of this server");
         }
         Member member = Member.builder()
                 .id(memberId)
@@ -105,7 +107,7 @@ public class ServerService {
                 .server(server)
                 .nickname(user.getUsername())
                 .role(Role.MEMBER)
-                .joinedAt(LocalDateTime.now())
+                .joinedAt(Instant.now())
                 .build();
         memberRepository.save(member);
         return server;
@@ -117,12 +119,12 @@ public class ServerService {
         User user = userService.getUserById(userId);
 
         if (server.getOwner().equals(user)) {
-            throw new RuntimeException("Server owner cannot be removed");
+            throw new AccessDeniedException("Server owner cannot be removed");
         }
 
         MemberId memberId = new MemberId(userId, serverId);
         Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new RuntimeException("User is not a member of this server"));
+                .orElseThrow(() -> new NotFoundException("User is not a member of this server"));
 
         memberRepository.delete(member);
         return server;
@@ -133,45 +135,39 @@ public class ServerService {
         Server server = getServerById(serverId);
         User user = userService.getUserById(userId);
         if (!server.getOwner().equals(user)) {
-            throw new RuntimeException("Only the server owner can delete the server");
+            throw new AccessDeniedException("Only the server owner can delete the server");
         }
         serverRepository.delete(server);
     }
 
     @Transactional
-    public Server updateServer(Long serverId, Server updatedServer, Long userId) {
+    public Server updateServer(Long serverId, UpdateServerRequest request, Long userId) {
         Server server = getServerById(serverId);
         User user = userService.getUserById(userId);
 
         if (!server.getOwner().equals(user)) {
-            throw new RuntimeException("Only the server owner can update the server");
+            throw new AccessDeniedException("Only the server owner can update the server");
         }
 
-        server.setName(updatedServer.getName());
-        server.setDescription(updatedServer.getDescription());
+        server.setName(request.name());
+        server.setDescription(request.description());
         return serverRepository.save(server);
     }
 
     @Transactional
-    public Server updateRole(Long serverId, Long userId, Long roleId, Long currentUserId) {
+    public Server updateRole(Long serverId, Long userId, Role newRole, Long currentUserId) {
         Server server = getServerById(serverId);
         User currentUser = userService.getUserById(currentUserId);
 
         if (!server.getOwner().equals(currentUser)) {
-            throw new RuntimeException("Only the server owner can update member roles");
+            throw new AccessDeniedException("Only the server owner can update member roles");
+        }
+        if (newRole == Role.OWNER || server.getOwner().getId().equals(userId)) {
+            throw new ValidationException("Ownership cannot be changed through member roles");
         }
 
-        MemberId memberId = new MemberId(userId, serverId);
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new RuntimeException("User is not a member of this server"));
-
-        // Assume Role is an enum and roleId maps to Role.ordinal()
-        Role[] roles = Role.values();
-        if (roleId < 0 || roleId >= roles.length) {
-            throw new RuntimeException("Invalid role id");
-        }
-        Role newRole = roles[roleId.intValue()];
-
+        Member member = memberRepository.findById(new MemberId(userId, serverId))
+                .orElseThrow(() -> new NotFoundException("User is not a member of this server"));
         member.setRole(newRole);
         memberRepository.save(member);
 

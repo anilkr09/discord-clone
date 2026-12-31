@@ -1,71 +1,51 @@
-import { useParams, useNavigate } from "react-router-dom";
-import ChatArea from "./ChatArea";
-import { useEffect, useState, useRef } from "react";
-import { Friend } from "../../types/friend";
-import api from "../../services/api";
-import { useFriends } from "../../hooks/useFriends";
+import { useParams, Navigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Box } from "@mui/material";
+import ChatArea from "./ChatArea";
+import { api, unwrap } from "../../api/client";
+import { useFriends } from "../../hooks/useFriends";
+
+const Centered = ({ children }: { children: React.ReactNode }) => (
+  <Box sx={{ flexGrow: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+    {children}
+  </Box>
+);
+
 export default function DirectMessage() {
   const { friendId } = useParams();
-  const navigate = useNavigate();
-
   const { friends } = useFriends();
+  const friend = friends.data?.find((f) => String(f.id) === String(friendId));
 
-  const [friend, setFriend] = useState<Friend | undefined>();
-  const [channelId, setChannelId] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const channel = useQuery({
+    queryKey: ["dm-channel", friendId],
+    queryFn: async () =>
+      String(await unwrap(api.POST("/api/dms/{userId}", { params: { path: { userId: Number(friendId) } } }))),
+    enabled: !!friend,
+    staleTime: Infinity,
+  });
 
-  // ✅ Prevent duplicate API calls (Strict Mode safe)
-  // const hasFetched = useRef(false);
+  // The list starts out as an empty placeholder: wait for a real answer before judging the URL.
+  if (!friend && !friends.isFetchedAfterMount) return <Centered>Loading...</Centered>;
+  if (friends.isError) return <Centered>Could not load your friends.</Centered>;
+  // The URL names someone who is not a friend (or is no longer one).
+  if (!friend) return <Navigate to="/channels/@me" replace />;
+  if (channel.isError) return <Centered>Could not open this conversation.</Centered>;
+  if (!channel.data) return <Centered>Loading...</Centered>;
 
-  useEffect(() => {
-  if (!friendId) return;
-  if (friends.isLoading || !friends.data || friends.data.length === 0) return;
-  
-
-  console.log("friend List", friends.data);
-
-  // hasFetched.current = true;
-
-  const fetchChannelId = async () => {
-    setIsLoading(true);
-    try {
-      const response = await api.post(`/channels/1/dm/${friendId}`);
-      setChannelId(response.data);
-
-      const selectedFriend = friends.data.find(
-        (f) => String(f.id) === String(friendId)
-      );
-
-      console.log("Selected friend:", selectedFriend);
-
-      setFriend(selectedFriend);
-    } catch (error) {
-      navigate(`/channels/@me`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  fetchChannelId();
-}, [friendId, friends.isLoading, friends.data , navigate]);
-  // ✅ Safe utility
-  const capitalizeFirst = (str?: string) =>
-    str ? str.charAt(0).toUpperCase() + str.slice(1) : "";
-
-  // ✅ Loading state
-  if (isLoading || !channelId) {
-    return <Box sx={{ flexGrow:1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div>Loading...</div></Box>;
-  }
+  const title = friend.username.charAt(0).toUpperCase() + friend.username.slice(1);
 
   return (
-    
-     <Box component="main" sx={{ flex:3 }}>
-    <ChatArea
-      id={channelId}
-      name={friend?.username ? capitalizeFirst(friend.username) : "Unknown User"}
-      isDM={true}
-    />
+    <Box
+      component="main"
+      sx={{
+        flex: 3,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      <ChatArea id={channel.data} name={title} isDM={true} />
     </Box>
   );
 }

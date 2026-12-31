@@ -1,5 +1,7 @@
 package com.discordclone.service.impl;
 
+import com.discordclone.presence.FriendshipChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import com.discordclone.exception.ResourceNotFoundException;
 import com.discordclone.exception.ConflictException;
 import com.discordclone.model.*;
@@ -13,11 +15,10 @@ import com.discordclone.websocket.event.WsEvent;
 import com.discordclone.websocket.event.WsEventType;
 import com.discordclone.websocket.publisher.WebSocketPublisher;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,18 +30,18 @@ public class FriendshipServiceImpl implements FriendshipService {
 
     private final FriendshipRepository friendshipRepository;
     private final UserRepository userRepository;
-    private final SimpMessagingTemplate messagingTemplate;
     private final WebSocketPublisher webSocketPublisher;
+    private final ApplicationEventPublisher events;
     @Autowired
     public FriendshipServiceImpl(
             FriendshipRepository friendshipRepository,
-            SimpMessagingTemplate messagingTemplate,
             UserRepository userRepository,
-            WebSocketPublisher webSocketPublisher
+            WebSocketPublisher webSocketPublisher,
+            ApplicationEventPublisher events
     ) {
+        this.events = events;
         this.friendshipRepository = friendshipRepository;
         this.userRepository = userRepository;
-        this.messagingTemplate = messagingTemplate;
         this.webSocketPublisher = webSocketPublisher;
     }
 
@@ -51,7 +52,7 @@ public class FriendshipServiceImpl implements FriendshipService {
         User sender = userRepository.findById(senderId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", senderId));
 
-        User receiver = userRepository.findByUsername(request.getUsername())
+        User receiver = userRepository.findByName(request.getUsername())
                 .orElseThrow(() -> new ResourceNotFoundException("User", "username", request.getUsername()));
 
         if (sender.getId().equals(receiver.getId())) {
@@ -77,7 +78,7 @@ public class FriendshipServiceImpl implements FriendshipService {
             }
 
             friendship.setStatus(FriendshipStatus.PENDING);
-            friendship.setUpdatedAt(LocalDateTime.now());
+            friendship.setUpdatedAt(Instant.now());
             friendship = friendshipRepository.save(friendship);
         }
         else {
@@ -96,7 +97,7 @@ public class FriendshipServiceImpl implements FriendshipService {
 
                 // Auto-accept reverse pending request
                 friendship.setStatus(FriendshipStatus.ACCEPTED);
-                friendship.setUpdatedAt(LocalDateTime.now());
+                friendship.setUpdatedAt(Instant.now());
                 friendship = friendshipRepository.save(friendship);
             }
             else {
@@ -104,12 +105,16 @@ public class FriendshipServiceImpl implements FriendshipService {
                 friendship.setSender(sender);
                 friendship.setReceiver(receiver);
                 friendship.setStatus(FriendshipStatus.PENDING);
-                friendship.setCreatedAt(LocalDateTime.now());
-                friendship.setUpdatedAt(LocalDateTime.now());
+                friendship.setCreatedAt(Instant.now());
+                friendship.setUpdatedAt(Instant.now());
 
                 friendship = friendshipRepository.save(friendship);
             }
 
+        }
+
+        if (friendship.getStatus() == FriendshipStatus.ACCEPTED) {
+            events.publishEvent(new FriendshipChanged(senderId, receiver.getId()));
         }
 
         FriendshipDTO response = new FriendshipDTO();
@@ -142,9 +147,10 @@ public class FriendshipServiceImpl implements FriendshipService {
         }
 
         friendship.setStatus(FriendshipStatus.ACCEPTED);
-        friendship.setUpdatedAt(LocalDateTime.now());
+        friendship.setUpdatedAt(Instant.now());
 
         friendshipRepository.save(friendship);
+        events.publishEvent(new FriendshipChanged(userId, friendship.getSender().getId()));
 
         // DTO for API response (receiver sees sender as friend)
         FriendDTO responseDto = FriendDTO.builder()
@@ -184,7 +190,7 @@ public class FriendshipServiceImpl implements FriendshipService {
         }
 
         friendship.setStatus(FriendshipStatus.REJECTED);
-        friendship.setUpdatedAt(LocalDateTime.now());
+        friendship.setUpdatedAt(Instant.now());
 
         friendshipRepository.save(friendship);
 
@@ -228,6 +234,7 @@ public class FriendshipServiceImpl implements FriendshipService {
             throw new ConflictException("You are not friends with this user");
         }
         friendshipRepository.delete(friendship);
+        events.publishEvent(new FriendshipChanged(userId, friendId));
 
         webSocketPublisher.sendToUser(friend.getUsername(), WsDestinations.FRIENDS,
       new WsEvent(
@@ -253,21 +260,21 @@ public class FriendshipServiceImpl implements FriendshipService {
         if (existingFriendship.isPresent()) {
             friendship = existingFriendship.get();
         } else if (reverseFriendship.isPresent()) {
-            friendshipRepository.delete(reverseFriendship.get());
-            friendship = new Friendship();
+            // One row per pair: turn it around, so that the blocker is recorded as the sender.
+            friendship = reverseFriendship.get();
             friendship.setSender(user);
             friendship.setReceiver(target);
-            friendship.setCreatedAt(LocalDateTime.now());
         } else {
             friendship = new Friendship();
             friendship.setSender(user);
             friendship.setReceiver(target);
-            friendship.setCreatedAt(LocalDateTime.now());
+            friendship.setCreatedAt(Instant.now());
         }
 
         friendship.setStatus(FriendshipStatus.BLOCKED);
-        friendship.setUpdatedAt(LocalDateTime.now());
+        friendship.setUpdatedAt(Instant.now());
 
+        events.publishEvent(new FriendshipChanged(userId, targetId));
         return friendshipRepository.save(friendship);
     }
 
