@@ -1,4 +1,5 @@
 package com.discordclone.service;
+import com.discordclone.dto.ServerMemberDTO;
 import com.discordclone.exception.ConflictException;
 import com.discordclone.exception.NotFoundException;
 import com.discordclone.exception.ValidationException;
@@ -84,6 +85,13 @@ public class ServerService {
         return server;
 
 
+    }
+
+    @Transactional(readOnly = true)
+    public List<ServerMemberDTO> getServerMembers(Long serverId) {
+        return memberRepository.findMembersByServerId(serverId).stream()
+                .map(ServerMemberDTO::fromEntity)
+                .toList();
     }
 
     @Transactional(readOnly = true)

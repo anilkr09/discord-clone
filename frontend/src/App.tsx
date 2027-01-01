@@ -14,6 +14,7 @@ import { queryClient } from "./lib/reactQuery";
 import { Toaster } from "react-hot-toast";
 import { RealtimeSession } from "./realtime/RealtimeSession";
 import { RouteBoundary } from "./components/common/RouteBoundary";
+import InviteJoinPage from "./components/servers/InviteJoinPage";
 
 function App() {
   return (
@@ -29,6 +30,7 @@ function App() {
                     <Route path="/" element={<Navigate to="/channels" replace />} />
                     <Route path="/login" element={<RouteBoundary><Login /></RouteBoundary>} />
                     <Route path="/register" element={<RouteBoundary><Register /></RouteBoundary>} />
+                    <Route path="/invite/:code" element={<RouteBoundary><InviteJoinPage /></RouteBoundary>} />
 
                     {/* Protected routes */}
                     <Route element={<ProtectedRoute />}>

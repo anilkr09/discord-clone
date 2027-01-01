@@ -102,6 +102,16 @@ const addFriend = useMutation<AddFriendResponse, Error, string>({
     }
   });
 
+  // 5️⃣ Block user
+  const blockUser = useMutation({
+    mutationFn: (targetId: number) => FriendService.blockUser(targetId),
+    onSuccess: (_, targetId) => {
+      queryClient.setQueryData<Friend[]>(["friends"], (old) =>
+        old ? old.filter((f) => f.id !== targetId) : [],
+      );
+    },
+  });
+
   /* ---------------- Public API ---------------- */
 
   return {
@@ -111,6 +121,7 @@ const addFriend = useMutation<AddFriendResponse, Error, string>({
     addFriend,
     acceptFriend,
     rejectFriend,
-    removeFriend
+    removeFriend,
+    blockUser,
   };
 }

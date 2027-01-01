@@ -1,5 +1,6 @@
 package com.discordclone.controller;
 
+import com.discordclone.dto.ServerMemberDTO;
 import com.discordclone.payload.UpdateRoleRequest;
 import com.discordclone.payload.UpdateServerRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -42,6 +43,12 @@ public class ServerController {
     @PreAuthorize("@perm.isServerMember(#serverId, principal.id)")
     public ResponseEntity<ServerDTO> getServer(@PathVariable Long serverId) {
         return ResponseEntity.ok(ServerDTO.fromEntity(serverService.getServerById(serverId)));
+    }
+
+    @GetMapping("/{serverId}/members")
+    @PreAuthorize("@perm.isServerMember(#serverId, principal.id)")
+    public ResponseEntity<List<ServerMemberDTO>> getServerMembers(@PathVariable Long serverId) {
+        return ResponseEntity.ok(serverService.getServerMembers(serverId));
     }
 
     @PostMapping("/{serverId}/members/{userId}")
