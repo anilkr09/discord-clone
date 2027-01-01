@@ -6,7 +6,7 @@ import HomeIcon from '@mui/icons-material/Home';
 import { Tooltip } from "@mui/material";
 import { useStatus } from '../../hooks/useStatus';
 import MenuIcon from '@mui/icons-material/Menu';
-import CreateServerModal from '../servers/CreateServerModel';
+import CreateServerModal from '../servers/CreateServerModal';
 import userService from '../../services/user.service';
 import { useServers } from '../../hooks/useServers';
 import toast from 'react-hot-toast';

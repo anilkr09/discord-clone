@@ -16,7 +16,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Server, Channel, ChannelType } from '../../types/server';
 import ChatArea from '../chat/ChatArea';
-import CreateChannelModel from '../servers/CreateChannelModel';
+import CreateChannelModal from '../servers/CreateChannelModal';
 import { useChannels } from '../../hooks/useChannels';
 import { useStatus } from '../../hooks/useStatus';
 import { UserStatus } from '../../types/status';
@@ -441,7 +441,7 @@ export default function ServerView() {
       )}
 
       {/* Create channel modal */}
-      <CreateChannelModel
+      <CreateChannelModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreate={(data) => {

@@ -19,7 +19,7 @@ interface Props {
   onCreate: (data: ChannelPayload) => void;
 }
 
-export default function CreateChannelModel({
+export default function CreateChannelModal({
   open,
   onClose,
   onCreate
