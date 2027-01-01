@@ -1,11 +1,26 @@
 import { useState, useEffect } from 'react';
 import { Box, Button, TextField, Typography, Alert } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../providers/AuthProvider.tsx';
+
+function safeNextPath(value: string | null): string {
+  if (
+    value &&
+    value.startsWith('/') &&
+    !value.startsWith('//') &&
+    !value.startsWith('/\\') &&
+    /^\/(invite|channels)(\/|$|\?)/.test(value)
+  ) {
+    return value;
+  }
+  return '/channels';
+}
 
 export default function Login() {
   const { login, isLoggedIn } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = safeNextPath(searchParams.get('next'));
   const [error, setError] = useState('');
   const [formData, setFormData] = useState({
     username: '',
@@ -13,8 +28,8 @@ export default function Login() {
   });
 
   useEffect(() => {
-    if (isLoggedIn) navigate('/channels');
-  }, [isLoggedIn, navigate]);
+    if (isLoggedIn) navigate(nextPath, { replace: true });
+  }, [isLoggedIn, navigate, nextPath]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -24,7 +39,7 @@ export default function Login() {
     e.preventDefault();
     try {
       await login(formData.username, formData.password);
-      navigate('/channels');
+      navigate(nextPath, { replace: true });
     } catch (err) {
       setError('Invalid username or password');
     }

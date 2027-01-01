@@ -13,7 +13,7 @@ interface ChatAreaProps {
 }
 
 export default function ChatArea({ id, name, isDM = false }: ChatAreaProps) {
-  const { messages, send, isLoading, hasOlder, loadingOlder, loadOlder } = useMessages(id);
+  const { messages, send, edit, remove, isLoading, hasOlder, loadingOlder, loadOlder } = useMessages(id);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const newestId = messages.at(-1)?.id;
 
@@ -62,12 +62,15 @@ export default function ChatArea({ id, name, isDM = false }: ChatAreaProps) {
 
       {/* Messages — flex: 1 so it fills remaining height */}
       <MessageList
+        key={id}
         ref={messagesEndRef}
         messages={messages}
         isLoading={isLoading}
         hasOlder={hasOlder}
         loadingOlder={loadingOlder}
         onLoadOlder={() => void loadOlder()}
+        onEdit={edit}
+        onDelete={remove}
       />
 
       {/* Input — pinned to bottom */}

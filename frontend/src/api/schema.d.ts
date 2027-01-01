@@ -340,6 +340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{serverId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getServerMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/servers/{serverId}/members/{userId}": {
         parameters: {
             query?: never;
@@ -623,6 +639,17 @@ export interface components {
             id: number;
             name: string;
             owner: components["schemas"]["UserDTO"];
+        };
+        ServerMemberDTO: {
+            avatarUrl: string;
+            /** Format: date-time */
+            joinedAt: string;
+            nickname: string;
+            /** @enum {string} */
+            role: "ADMIN" | "MEMBER" | "OWNER";
+            /** Format: int64 */
+            userId: number;
+            username: string;
         };
         ServerPayload: {
             description?: string;
@@ -1327,6 +1354,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getServerMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ServerMemberDTO"][];
+                };
             };
         };
     };
