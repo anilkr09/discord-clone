@@ -581,14 +581,15 @@ done.
 
 | Feature | Current state | Can start after |
 |---|---|---|
-| Server member list | `ServerView` renders a hard-coded empty array; `MemberRepository.findMembersByServerId` exists without an endpoint | M1 |
-| Leave or delete a server; rename or delete a channel | Hooks exist with no UI, and the client routes are wrong | M4 (generated client) |
-| Edit or delete a message | Backend endpoints broken, no UI | M3 (B05/B21 fixed in M1/M3) |
-| Message history scroll-back | Only the latest 20 messages are loaded | M3 (cursor), M6 (`useInfiniteQuery`) |
-| Invite landing page | Invite links point to a backend `POST` | M3 (B37) |
+| Server member list | Done in M9 phase 1 (`GET /api/servers/{serverId}/members` w/ email-free `ServerMemberDTO` + `ServerView` panel) | M1 |
+| Leave or delete a server; rename or delete a channel | Done in M9 phase 1 (`ServerView` menus + `useChannels.updateChannel`) | M4 (generated client) |
+| Edit or delete a message | Done in M9 phase 1 (`MessageList` hover actions, inline edit, delete dialog) | M3 (B05/B21 fixed in M1/M3) |
+| Message history scroll-back | Done in M3 (cursor) and M6 (`useInfiniteQuery` + flex scroll fix) | M3, M6 |
+| Invite landing page | Done in M9 phase 1 (`/invite/:code` + safe `?next=` redirect on login) | M3 (B37) |
+| Block UI | Done in M9 phase 1 (`FriendsList` + `useFriends`); unblock UI pending (`GET /api/friends/blocked`) | M3 |
 | Unread counts, typing indicators | Not modeled | M6 (envelope and subscription manager) |
 | Avatars | `avatarUrl` is always `""` | M4 |
-| Attachments | `attachments?: string[]` exists in TS only | M4, plus object storage |
+| Attachments | Not modeled (needs DB schema, API, and object storage) | M4, plus object storage |
 | Voice channels | No `VOICE` in `ChannelType` | M8 |
 
 ---

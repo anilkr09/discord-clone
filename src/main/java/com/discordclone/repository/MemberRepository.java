@@ -18,7 +18,7 @@ public interface MemberRepository extends JpaRepository<Member, MemberId> {
     List<Server> findServersByUserId(Long userId);
 
     // ✅ Get all members in a server
-    @Query("SELECT m FROM Member m WHERE m.server.id = :serverId")
+    @Query("SELECT m FROM Member m JOIN FETCH m.user WHERE m.server.id = :serverId")
     List<Member> findMembersByServerId(Long serverId);
 
     // ✅ Get specific membership

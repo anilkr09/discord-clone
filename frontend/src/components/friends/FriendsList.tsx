@@ -1,13 +1,16 @@
 import { useState } from "react";
 import {
   Box, Typography, Avatar, IconButton,
-  Tabs, Tab, Badge, Skeleton, Divider, useMediaQuery, useTheme
+  Tabs, Tab, Badge, Skeleton, Divider, useMediaQuery, useTheme,
+  Dialog, DialogTitle, DialogContent, DialogActions, Button,
 } from "@mui/material";
 import ChatIcon from "@mui/icons-material/Chat";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
+import BlockIcon from "@mui/icons-material/Block";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import CloseIcon from "@mui/icons-material/Close";
 import CheckIcon from "@mui/icons-material/Check";
+import toast from "react-hot-toast";
 import StatusIndicator from "../user/StatusIndicator";
 import AddFriend from "./AddFriend";
 import { Friend } from "../../types/friend";
@@ -33,7 +36,8 @@ export default function FriendsList() {
   const getUserStatus = (userId: number) =>
     friendStatuses[userId] || UserStatus.OFFLINE;
 
-  const { friends, incomingRequests, outgoingRequests, acceptFriend, rejectFriend, removeFriend } = useFriends();
+  const [blockingFriend, setBlockingFriend] = useState<Friend | null>(null);
+  const { friends, incomingRequests, outgoingRequests, acceptFriend, rejectFriend, removeFriend, blockUser } = useFriends();
 
   const isLoading = friends.isLoading || incomingRequests.isLoading || outgoingRequests.isLoading;
   const isError = friends.isError || incomingRequests.isError || outgoingRequests.isError;
@@ -85,6 +89,7 @@ export default function FriendsList() {
             status={getUserStatus(friend.id)}
             onChat={() => openDM(friend.id)}
             onRemove={() => removeFriend.mutate(friend.id)}
+            onBlock={() => setBlockingFriend(friend)}
             compact={isXs}
           />
         ))}
@@ -218,16 +223,51 @@ export default function FriendsList() {
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {renderContent()}
       </Box>
+
+      <Dialog
+        open={Boolean(blockingFriend)}
+        onClose={() => !blockUser.isPending && setBlockingFriend(null)}
+        PaperProps={{ sx: { bgcolor: "#313338", color: "#f2f3f5" } }}
+      >
+        <DialogTitle>Block {blockingFriend?.username}?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14, color: "#b5bac1" }}>
+            They will be removed from your friends list and unable to send you direct messages.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBlockingFriend(null)} disabled={blockUser.isPending} sx={{ color: "#b5bac1" }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={blockUser.isPending}
+            onClick={() => {
+              if (!blockingFriend) return;
+              const name = blockingFriend.username;
+              blockUser.mutate(blockingFriend.id, {
+                onSuccess: () => {
+                  toast.success(`Blocked ${name}`);
+                  setBlockingFriend(null);
+                },
+              });
+            }}
+          >
+            Block
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
 
 /* ── Sub-component ── */
 const FriendItem = ({
-  friend, status, onChat, onRemove, compact
+  friend, status, onChat, onRemove, onBlock, compact
 }: {
   friend: Friend; status: UserStatus;
-  onChat: () => void; onRemove: () => void; compact?: boolean;
+  onChat: () => void; onRemove: () => void; onBlock: () => void; compact?: boolean;
 }) => (
   <Box sx={friendRow}>
     <Box sx={{ position: "relative", flexShrink: 0 }}>
@@ -253,6 +293,9 @@ const FriendItem = ({
 
     <IconButton size="small" aria-label={`Message ${friend.username}`} onClick={onChat} sx={{ color: '#b5bac1', '&:hover': { color: '#f2f3f5' } }}>
       <ChatIcon fontSize="small" />
+    </IconButton>
+    <IconButton size="small" aria-label={`Block ${friend.username}`} onClick={onBlock} sx={{ color: '#b5bac1', '&:hover': { color: '#f23f43' } }}>
+      <BlockIcon fontSize="small" />
     </IconButton>
     <IconButton size="small" aria-label={`Remove ${friend.username}`} onClick={onRemove} sx={{ color: '#b5bac1', '&:hover': { color: '#f2f3f5' } }}>
       <MoreHorizIcon fontSize="small" />

@@ -46,6 +46,7 @@ class AuthorizationMatrixTest extends IntegrationTest {
         String named = "{\"name\":\"renamed-{random}\",\"description\":\"d\"}";
         return Stream.of(
                 new Endpoint(HttpMethod.GET, "/api/servers/{server}", null, MEMBERS),
+                new Endpoint(HttpMethod.GET, "/api/servers/{server}/members", null, MEMBERS),
                 new Endpoint(HttpMethod.PUT, "/api/servers/{server}", named, OWNER),
                 new Endpoint(HttpMethod.DELETE, "/api/servers/{server}", null, OWNER),
                 new Endpoint(HttpMethod.POST, "/api/servers/{server}/members/{outsider}", null, OWNER),
@@ -192,6 +193,7 @@ class AuthorizationMatrixTest extends IntegrationTest {
         for (String path : new String[]{
                 "/api/users", "/api/users/" + member.getId(), "/api/users/username/" + member.getUsername(),
                 "/api/users/search?prefix=member", "/api/servers", "/api/servers/" + server.getId(),
+                "/api/servers/" + server.getId() + "/members",
                 "/api/channels/" + server.getId(), "/api/channels/" + server.getId() + "/" + channelId,
                 "/api/messages/channels/" + channelId}) {
             var response = mvc.perform(request(HttpMethod.GET, path).header("Authorization", bearer(owner)))
@@ -200,5 +202,16 @@ class AuthorizationMatrixTest extends IntegrationTest {
             String body = response.getContentAsString();
             assertFalse(body.contains("password") || body.contains("$2a$"), path + " -> " + body);
         }
+    }
+
+    @Test
+    void serverMembersListOmitsEmailsAndPasswords() throws Exception {
+        var response = mvc.perform(request(HttpMethod.GET, "/api/servers/" + server.getId() + "/members")
+                        .header("Authorization", bearer(member)))
+                .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        String body = response.getContentAsString();
+        assertFalse(body.contains("email"), body);
+        assertFalse(body.contains("password") || body.contains("$2a$"), body);
     }
 }
