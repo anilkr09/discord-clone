@@ -1,7 +1,7 @@
 # DiscordClone
 
-[![CI](https://github.com/anilkr09/DiscordClone/actions/workflows/ci.yml/badge.svg)](https://github.com/anilkr09/DiscordClone/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/anilkr09/DiscordClone/actions/workflows/codeql.yml/badge.svg)](https://github.com/anilkr09/DiscordClone/actions/workflows/codeql.yml)
+[![CI](https://github.com/anilkr09/discord-clone/actions/workflows/ci.yml/badge.svg)](https://github.com/anilkr09/discord-clone/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/anilkr09/discord-clone/actions/workflows/codeql.yml/badge.svg)](https://github.com/anilkr09/discord-clone/actions/workflows/codeql.yml)
 
 ## 1. Project Overview
 
