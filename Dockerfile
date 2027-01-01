@@ -11,7 +11,7 @@ RUN gradle :bootJar --no-daemon \
  && cp build/libs/*.jar /tmp/app.jar \
  && java -Djarmode=tools -jar /tmp/app.jar extract --layers --destination /layers
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 10001 app
 WORKDIR /app
 COPY --from=build /layers/dependencies/ ./
