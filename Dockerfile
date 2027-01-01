@@ -1,5 +1,5 @@
 # Build and run the application: docker build .
-FROM gradle:8.12.1-jdk17 AS build
+FROM gradle:9.9.4-jdk17 AS build
 WORKDIR /src
 COPY settings.gradle build.gradle ./
 COPY config config
