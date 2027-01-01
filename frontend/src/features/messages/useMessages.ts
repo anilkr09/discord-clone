@@ -1,12 +1,12 @@
 import { useCallback, useMemo } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { getChannelMessages } from "../../services/message.service";
+import { deleteMessage, editMessage, getChannelMessages } from "../../services/message.service";
 import { useAuth } from "../../providers/AuthProvider";
 import { realtime } from "../../realtime/realtime";
 import { useStompSubscription } from "../../realtime/hooks";
 import { applyEvent } from "../../realtime/events";
-import { failIfStillPending, mergeUnconfirmed, messagesKey, receiveMessage } from "./cache";
+import { failIfStillPending, mergeUnconfirmed, messagesKey, receiveMessage, removeMessage, updateMessage } from "./cache";
 
 const DELIVERY_TIMEOUT_MS = 10_000;
 
@@ -64,9 +64,22 @@ export function useMessages(channelId: string) {
     [channelId, queryClient, userId, username],
   );
 
+  const editMutation = useMutation({
+    mutationFn: ({ messageId, content }: { messageId: string; content: string }) =>
+      editMessage(messageId, content),
+    onSuccess: (updated) => updateMessage(queryClient, updated),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (messageId: string) => deleteMessage(messageId),
+    onSuccess: (_, messageId) => removeMessage(queryClient, channelId, messageId),
+  });
+
   return {
     messages,
     send,
+    edit: (messageId: string, content: string) => editMutation.mutateAsync({ messageId, content }),
+    remove: (messageId: string) => deleteMutation.mutateAsync(messageId),
     isLoading: history.isLoading,
     hasOlder: history.hasNextPage,
     loadingOlder: history.isFetchingNextPage,

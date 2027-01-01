@@ -289,6 +289,33 @@
         "required" : [ "description", "id", "name", "owner" ],
         "type" : "object"
       },
+      "ServerMemberDTO" : {
+        "properties" : {
+          "avatarUrl" : {
+            "type" : "string"
+          },
+          "joinedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "nickname" : {
+            "type" : "string"
+          },
+          "role" : {
+            "enum" : [ "ADMIN", "MEMBER", "OWNER" ],
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "avatarUrl", "joinedAt", "nickname", "role", "userId", "username" ],
+        "type" : "object"
+      },
       "ServerPayload" : {
         "properties" : {
           "description" : {
@@ -1195,6 +1222,36 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ServerDTO"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "server-controller" ]
+      }
+    },
+    "/api/servers/{serverId}/members" : {
+      "get" : {
+        "operationId" : "getServerMembers",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "serverId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ServerMemberDTO"
+                  },
+                  "type" : "array"
                 }
               }
             },

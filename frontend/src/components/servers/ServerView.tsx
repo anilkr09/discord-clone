@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import {
   Box, Typography, Avatar, IconButton,
   Drawer, useMediaQuery, useTheme,
+  Menu, MenuItem, Dialog, DialogTitle, DialogContent, DialogActions,
+  Button, TextField,
 } from '@mui/material';
 import TagIcon from '@mui/icons-material/Tag';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import AddIcon from '@mui/icons-material/Add';
 import MenuOpenIcon from '@mui/icons-material/MenuOpen';
 import ShareIcon from '@mui/icons-material/Share';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import EditIcon from '@mui/icons-material/Edit';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Server, Channel, ChannelType } from '../../types/server';
 import ChatArea from '../chat/ChatArea';
@@ -17,12 +22,15 @@ import { useStatus } from '../../hooks/useStatus';
 import { UserStatus } from '../../types/status';
 import StatusIndicator from '../user/StatusIndicator';
 import { useServers } from '../../hooks/useServers';
+import { useServerMembers, type ServerMember } from '../../hooks/useServerMembers';
+import { useAuth } from '../../providers/AuthProvider';
 import InviteDialog from './InviteDialog';
 
 export default function ServerView() {
   const { serverId, channelId } = useParams();
   const theme = useTheme();
-  const { servers } = useServers();
+  const { servers, leaveServer, deleteServer } = useServers();
+  const { id: currentUserId } = useAuth();
   const navigate = useNavigate();
   // Breakpoints
   // channel sidebar: inline on md+ (≥900px), Drawer on xs/sm
@@ -36,13 +44,25 @@ export default function ServerView() {
   const [createOpen, setCreateOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);  // mobile channel drawer
   const [membersOpen, setMembersOpen] = useState(false);  // members drawer
+  const [serverMenuAnchor, setServerMenuAnchor] = useState<HTMLElement | null>(null);
+  const [confirmServerAction, setConfirmServerAction] = useState<'leave' | 'delete' | null>(null);
+  const [renamingChannel, setRenamingChannel] = useState<Channel | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [deletingChannel, setDeletingChannel] = useState<Channel | null>(null);
 
   const serverIdNum = serverId ? parseInt(serverId) : 0;
   const channelIdNum = channelId ? parseInt(channelId) : 0;
-  const { channels, createChannel, isLoading: channelsLoading
+  const {
+    channels, createChannel, updateChannel, deleteChannel,
+    isLoading: channelsLoading, isUpdating: channelUpdating, isDeleting: channelDeleting,
   } = useChannels(serverIdNum);
-  const { friendStatuses } = useStatus();
-  const getStatus = (id: number) => friendStatuses[id] || UserStatus.OFFLINE;
+  const { data: serverMembers = [] } = useServerMembers(serverIdNum);
+  const { friendStatuses, status: myStatus } = useStatus();
+  const myMember = serverMembers.find((m) => String(m.userId) === String(currentUserId));
+  const isOwner = server != null && String(server.owner.id) === String(currentUserId);
+  const isAdmin = isOwner || myMember?.role === 'ADMIN' || myMember?.role === 'OWNER';
+  const getStatus = (id: number) =>
+    String(id) === String(currentUserId) ? myStatus : (friendStatuses[id] || UserStatus.OFFLINE);
 
   const handleChannelClick = (channel: Channel) => () => {
     navigate(`/channels/${serverId}/${channel.id}`);
@@ -89,21 +109,65 @@ export default function ServerView() {
       borderRight: '1px solid #1e1f22',
     }}>
       {/* Server name header */}
-      <Box sx={{
-        height: 48,
-        flexShrink: 0,
-        px: 2,
-        display: 'flex',
-        alignItems: 'center',
-        fontWeight: 700,
-        fontSize: 15,
-        color: '#f2f3f5',
-        borderBottom: '1px solid #1e1f22',
-        cursor: 'pointer',
-        '&:hover': { bgcolor: '#35373c' },
-      }}>
-        {server?.name ?? 'Channels'}
+      <Box
+        role={server ? 'button' : undefined}
+        tabIndex={server ? 0 : undefined}
+        onClick={(e) => server && setServerMenuAnchor(e.currentTarget)}
+        onKeyDown={(e) => {
+          if (server && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setServerMenuAnchor(e.currentTarget);
+          }
+        }}
+        aria-label="Server menu"
+        sx={{
+          height: 48,
+          flexShrink: 0,
+          px: 2,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontWeight: 700,
+          fontSize: 15,
+          color: '#f2f3f5',
+          borderBottom: '1px solid #1e1f22',
+          cursor: server ? 'pointer' : 'default',
+          '&:hover': server ? { bgcolor: '#35373c' } : undefined,
+        }}
+      >
+        <Box sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {server?.name ?? 'Channels'}
+        </Box>
+        {server && <ExpandMoreIcon sx={{ fontSize: 18, color: '#b5bac1', flexShrink: 0 }} />}
       </Box>
+      <Menu
+        anchorEl={serverMenuAnchor}
+        open={Boolean(serverMenuAnchor)}
+        onClose={() => setServerMenuAnchor(null)}
+        PaperProps={{ sx: { bgcolor: '#1e1f22', color: '#dbdee1', minWidth: 160 } }}
+      >
+        {isOwner ? (
+          <MenuItem
+            sx={{ color: '#f23f43' }}
+            onClick={() => {
+              setServerMenuAnchor(null);
+              setConfirmServerAction('delete');
+            }}
+          >
+            Delete Server
+          </MenuItem>
+        ) : (
+          <MenuItem
+            sx={{ color: '#f23f43' }}
+            onClick={() => {
+              setServerMenuAnchor(null);
+              setConfirmServerAction('leave');
+            }}
+          >
+            Leave Server
+          </MenuItem>
+        )}
+      </Menu>
 
       <Box
         onClick={() => setInviteOpen(true)} sx={{
@@ -139,6 +203,7 @@ export default function ServerView() {
                 bgcolor: isSelected ? '#404249' : 'transparent',
                 transition: 'background .1s, color .1s',
                 '&:hover': { bgcolor: '#35373c', color: '#f2f3f5' },
+                '&:hover .ch-actions, &:focus-within .ch-actions': { opacity: 1 },
               }}
             >
               <Box sx={{ mr: 1.5, color: '#80848e', display: 'flex' }}>
@@ -147,6 +212,8 @@ export default function ServerView() {
                   : <VolumeUpIcon sx={{ fontSize: 18 }} />}
               </Box>
               <Box sx={{
+                flex: 1,
+                minWidth: 0,
                 fontSize: 14,
                 fontWeight: isSelected ? 500 : 400,
                 whiteSpace: 'nowrap',
@@ -155,6 +222,33 @@ export default function ServerView() {
               }}>
                 {channel.name}
               </Box>
+              {isAdmin && (
+                <Box
+                  className="ch-actions"
+                  sx={{ display: 'flex', opacity: 0, transition: 'opacity .1s', flexShrink: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <IconButton
+                    size="small"
+                    aria-label={`Rename ${channel.name}`}
+                    onClick={() => {
+                      setRenamingChannel(channel);
+                      setRenameDraft(channel.name);
+                    }}
+                    sx={{ p: 0.25, color: '#949ba4', '&:hover': { color: '#f2f3f5' } }}
+                  >
+                    <EditIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                  <IconButton
+                    size="small"
+                    aria-label={`Delete ${channel.name}`}
+                    onClick={() => setDeletingChannel(channel)}
+                    sx={{ p: 0.25, color: '#949ba4', '&:hover': { color: '#f23f43' } }}
+                  >
+                    <DeleteOutlineIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                </Box>
+              )}
             </Box>
           );
         })}
@@ -179,9 +273,6 @@ export default function ServerView() {
   );
 
   // ── Part 4: Members Panel ────────────────────────────────────────────────
-  // In a real app pass actual server members here; using empty array as placeholder
-  const serverMembers: any[] = [];
-
   const MembersPanel = (
     <Box sx={{ flex: 1, minWidth: 0, bgcolor: '#2b2d31', display: { xs: 'none', lg: 'flex' }, flexDirection: 'column', borderLeft: '1px solid #1e1f22' }}>
       {/* Header */}
@@ -211,25 +302,25 @@ export default function ServerView() {
         ) : (
           <>
             {/* Online */}
-            {serverMembers.filter(m => getStatus(m.id) === UserStatus.ONLINE).length > 0 && (
+            {serverMembers.filter(m => getStatus(m.userId) === UserStatus.ONLINE).length > 0 && (
               <>
                 <Typography sx={sectionLabel}>
-                  ONLINE — {serverMembers.filter(m => getStatus(m.id) === UserStatus.ONLINE).length}
+                  ONLINE — {serverMembers.filter(m => getStatus(m.userId) === UserStatus.ONLINE).length}
                 </Typography>
                 {serverMembers
-                  .filter(m => getStatus(m.id) === UserStatus.ONLINE)
-                  .map(m => <MemberRow key={m.id} member={m} status={UserStatus.ONLINE} />)}
+                  .filter(m => getStatus(m.userId) === UserStatus.ONLINE)
+                  .map(m => <MemberRow key={m.userId} member={m} status={UserStatus.ONLINE} />)}
               </>
             )}
             {/* Offline */}
-            {serverMembers.filter(m => getStatus(m.id) !== UserStatus.ONLINE).length > 0 && (
+            {serverMembers.filter(m => getStatus(m.userId) !== UserStatus.ONLINE).length > 0 && (
               <>
                 <Typography sx={{ ...sectionLabel, mt: 2 }}>
-                  OFFLINE — {serverMembers.filter(m => getStatus(m.id) !== UserStatus.ONLINE).length}
+                  OFFLINE — {serverMembers.filter(m => getStatus(m.userId) !== UserStatus.ONLINE).length}
                 </Typography>
                 {serverMembers
-                  .filter(m => getStatus(m.id) !== UserStatus.ONLINE)
-                  .map(m => <MemberRow key={m.id} member={m} status={UserStatus.OFFLINE} />)}
+                  .filter(m => getStatus(m.userId) !== UserStatus.ONLINE)
+                  .map(m => <MemberRow key={m.userId} member={m} status={getStatus(m.userId)} />)}
               </>
             )}
           </>
@@ -358,12 +449,137 @@ export default function ServerView() {
           setCreateOpen(false);
         }}
       />
+
+      {/* Leave / Delete server confirmation */}
+      <Dialog
+        open={Boolean(confirmServerAction)}
+        onClose={() => !(leaveServer.isPending || deleteServer.isPending) && setConfirmServerAction(null)}
+        PaperProps={{ sx: { bgcolor: '#313338', color: '#f2f3f5' } }}
+      >
+        <DialogTitle>
+          {confirmServerAction === 'delete' ? `Delete ${server?.name}?` : `Leave ${server?.name}?`}
+        </DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14, color: '#b5bac1' }}>
+            {confirmServerAction === 'delete'
+              ? 'This permanently deletes the server and all of its channels and messages.'
+              : 'You will need a new invite to rejoin this server.'}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            disabled={leaveServer.isPending || deleteServer.isPending}
+            onClick={() => setConfirmServerAction(null)}
+            sx={{ color: '#b5bac1' }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={leaveServer.isPending || deleteServer.isPending}
+            onClick={() => {
+              if (!server) return;
+              const action = confirmServerAction === 'delete' ? deleteServer : leaveServer;
+              action.mutate(server.id, {
+                onSuccess: () => {
+                  setConfirmServerAction(null);
+                  navigate('/channels/@me');
+                },
+              });
+            }}
+          >
+            {confirmServerAction === 'delete' ? 'Delete' : 'Leave'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Rename channel dialog */}
+      <Dialog
+        open={Boolean(renamingChannel)}
+        onClose={() => !channelUpdating && setRenamingChannel(null)}
+        PaperProps={{ sx: { bgcolor: '#313338', color: '#f2f3f5' } }}
+      >
+        <DialogTitle>Rename channel</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            inputProps={{ maxLength: 50, 'aria-label': 'Channel name' }}
+            sx={{ mt: 1, bgcolor: '#383a40', '& .MuiInputBase-input': { color: '#f2f3f5' } }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRenamingChannel(null)} disabled={channelUpdating} sx={{ color: '#b5bac1' }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            disabled={channelUpdating || renameDraft.trim().length < 2}
+            sx={{ bgcolor: '#5865f2' }}
+            onClick={() => {
+              if (!renamingChannel) return;
+              void updateChannel({
+                channelId: renamingChannel.id,
+                channel: { name: renameDraft.trim(), description: renamingChannel.description ?? '' },
+              })
+                .then(() => setRenamingChannel(null))
+                .catch(() => {
+                  // MutationCache.onError already shows the toast; keep dialog open.
+                });
+            }}
+          >
+            Save
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Delete channel confirmation */}
+      <Dialog
+        open={Boolean(deletingChannel)}
+        onClose={() => !channelDeleting && setDeletingChannel(null)}
+        PaperProps={{ sx: { bgcolor: '#313338', color: '#f2f3f5' } }}
+      >
+        <DialogTitle>Delete #{deletingChannel?.name}?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ fontSize: 14, color: '#b5bac1' }}>
+            All messages in this channel will be permanently removed.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={channelDeleting} onClick={() => setDeletingChannel(null)} sx={{ color: '#b5bac1' }}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={channelDeleting}
+            onClick={() => {
+              if (!deletingChannel) return;
+              const target = deletingChannel;
+              deleteChannel(target.id, {
+                onSuccess: () => {
+                  if (selectedChannel?.id === target.id) {
+                    navigate(`/channels/${serverId}`);
+                  }
+                  setDeletingChannel(null);
+                },
+              });
+            }}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }
 
 /* ── Sub-components ── */
-const MemberRow = ({ member, status }: { member: any; status: UserStatus }) => (
+const MemberRow = ({ member, status }: { member: ServerMember; status: UserStatus }) => (
   <Box sx={{
     display: 'flex', alignItems: 'center', gap: 1.5,
     px: 1, py: 0.75, borderRadius: 1, cursor: 'pointer',
@@ -378,13 +594,20 @@ const MemberRow = ({ member, status }: { member: any; status: UserStatus }) => (
       </Avatar>
       <StatusIndicator status={status} borderColor="#2b2d31" />
     </Box>
-    <Typography sx={{
-      fontSize: 14,
-      color: status === UserStatus.ONLINE ? '#f2f3f5' : '#5c5f66',
-      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-    }}>
-      {member.username}
-    </Typography>
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Typography sx={{
+        fontSize: 14,
+        color: status === UserStatus.ONLINE ? '#f2f3f5' : '#5c5f66',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+      }}>
+        {member.username}
+      </Typography>
+      {member.role !== 'MEMBER' && (
+        <Typography sx={{ fontSize: 10, color: '#949ba4', textTransform: 'uppercase', letterSpacing: '.04em' }}>
+          {member.role}
+        </Typography>
+      )}
+    </Box>
   </Box>
 );
 
